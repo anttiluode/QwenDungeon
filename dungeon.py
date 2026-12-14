@@ -216,9 +216,12 @@ class Creature:
             h = self.heading
             nx = self.x + math.sin(h) * self.SPEED * dt
             ny = self.y - math.cos(h) * self.SPEED * dt
-            if dungeon.floor(nx, ny):
-                self.walked += math.hypot(nx - self.x, ny - self.y)
-                self.x, self.y = nx, ny
+            # slide along a wall corner rather than stopping
+            for px, py in ((nx, ny), (nx, self.y), (self.x, ny)):
+                if dungeon.floor(px, py):
+                    self.walked += math.hypot(px - self.x, py - self.y)
+                    self.x, self.y = px, py
+                    break
             else:
                 self.waypoints.pop(0)
         self.visited.add((int(self.x), int(self.y)))
