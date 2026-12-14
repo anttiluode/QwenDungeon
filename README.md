@@ -4,7 +4,7 @@ Three creatures wander a dungeon. Each one is frozen Qwen3-1.7B with a body: a h
 
 You watch it in 3D in the browser. You can whisper to a creature.
 
-![QwenDungeon](preview.png)
+![QwenDungeon, rendered with the tiny test model; real runs have names, thoughts and speech](preview.png)
 
 ## Run on Windows
 
