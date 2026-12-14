@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QwenDungeon</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,600;1,400&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --stone: #1e2624;
+    --stone-2: #28322f;
+    --stone-3: #34413d;
+    --lichen: #8fa592;
+    --parchment: #ebe4d1;
+    --dim: #a59f8c;
+    --torch: #e8a33d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--stone); color: var(--parchment);
+    font-family: 'Alegreya Sans', system-ui, sans-serif; font-size: 15px; }
+  #app { display: flex; height: 100vh; }
+  #stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+  #stage canvas { display: block; }
+  #overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+
+  .tag { position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: nowrap; }
+  .tag .name { font-weight: 700; font-size: 14px; text-shadow: 0 1px 3px #000c; }
+  .bubble { font-family: 'Alegreya', serif; font-size: 17px; line-height: 1.3; color: #2b2418;
+    background: var(--parchment); border-radius: 14px; padding: 8px 12px; margin-bottom: 6px;
+    max-width: 300px; white-space: normal; box-shadow: 0 6px 18px #0008; position: relative; }
+  .bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px;
+    border: 7px solid transparent; border-bottom: 0; border-top-color: var(--parchment); }
+  .bubble.thinking { font-style: italic; background: #d8d3c2; color: #3a352a; }
+  .itemtag { position: absolute; transform: translate(-50%, 0); font-size: 12px; color: var(--dim);
+    text-shadow: 0 1px 2px #000; white-space: nowrap; }
+
+  #controls { position: absolute; left: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px;
+    align-items: center; pointer-events: auto; max-width: calc(100% - 32px); }
+  #controls button, #controls select, #controls input {
+    font: inherit; color: var(--parchment); background: #1a201ee6; border: 1px solid var(--stone-3);
+    border-radius: 8px; padding: 7px 11px; }
+  #controls input { width: 240px; }
+  #controls button:hover { border-color: var(--lichen); }
+  #controls :focus-visible { outline: 2px solid var(--torch); outline-offset: 1px; }
+
+  aside { width: 380px; flex: none; background: var(--stone-2); border-left: 1px solid var(--stone-3);
+    display: flex; flex-direction: column; min-height: 0; }
+  aside header { padding: 16px 18px 10px; }
+  aside h1 { font-family: 'Alegreya', serif; font-weight: 600; font-size: 26px; margin: 0; }
+  aside header p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.4; }
+  #minds { padding: 0 18px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+  .mind { border-left: 3px solid var(--c); padding: 10px 0 12px 12px; margin-bottom: 10px; }
+  .mind .top { display: flex; align-items: center; gap: 10px; }
+  .mind .who { font-family: 'Alegreya', serif; font-size: 20px; font-weight: 600; color: var(--c); }
+  .mind .score { margin-left: auto; font-size: 13px; color: var(--dim); }
+  .mind .quest { font-size: 14px; margin: 3px 0 2px; }
+  .mind .small { font-size: 13px; color: var(--dim); }
+  .mind .thinks { font-family: 'Alegreya', serif; font-style: italic; font-size: 15.5px; margin: 6px 0 4px; }
+  .mind ul { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13.5px; }
+  .mind li { padding: 1px 0; color: #cfd8cf; }
+  .mind li span { color: var(--dim); }
+  .mind .row { display: flex; gap: 12px; align-items: flex-start; }
+  .mind .row > div { flex: 1; min-width: 0; }
+  svg.ring { flex: none; }
+  #log { border-top: 1px solid var(--stone-3); padding: 10px 18px 14px; height: 32vh; overflow-y: auto;
+    font-size: 13.5px; line-height: 1.45; flex: none; }
+  #log div { margin-bottom: 3px; color: #d6d0bd; }
+  #log b { font-weight: 700; }
+  #log .t { color: var(--dim); font-size: 12px; margin-right: 6px; }
+  #err { position: absolute; top: 16px; left: 16px; color: var(--torch); font-size: 14px; }
+  @media (max-width: 820px) {
+    #app { flex-direction: column; }
+    aside { width: 100%; height: 45vh; border-left: 0; border-top: 1px solid var(--stone-3); }
+    #log { height: 18vh; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bubble { transition: none; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="overlay"></div>
+    <div id="err"></div>
+    <div id="controls">
+      <button id="pause">Pause</button>
+      <select id="speed" aria-label="Speed">
+        <option value="0.5">Half speed</option><option value="1" selected>Normal speed</option>
+        <option value="2">Double speed</option>
+      </select>
+      <button id="view">Top-down view</button>
+      <select id="who" aria-label="Whisper to"></select>
+      <input id="say" placeholder="Whisper something to this creature" maxlength="160">
+      <button id="send">Whisper</button>
+    </div>
+  </div>
+  <aside>
+    <header>
+      <h1>QwenDungeon</h1>
+      <p>Each creature is frozen Qwen3-1.7B. It feels where things are through a heading ring, decides in its own words, and talks when it meets another.</p>
+    </header>
+    <div id="minds"></div>
+    <div id="log" aria-live="polite"></div>
+  </aside>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const stage = document.getElementById('stage');
+const overlay = document.getElementById('overlay');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.3;
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#141a18');
+scene.fog = new THREE.Fog('#141a18', 30, 70);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.47;
+
+scene.add(new THREE.HemisphereLight('#7d8aa3', '#3a2c1c', 1.25));
+const sun = new THREE.DirectionalLight('#c9d4ff', 0.55);
+sun.position.set(10, 30, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun);
+
+let W = 0, H = 0, built = false, topDown = false;
+const itemMeshes = new Map(), itemTags = new Map(), bodies = new Map(), tags = new Map();
+const minds = document.getElementById('minds');
+const logEl = document.getElementById('log');
+
+function resize() {
+  const r = stage.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  renderer.domElement.style.width = r.width + 'px';
+  renderer.domElement.style.height = r.height + 'px';
+  camera.aspect = r.width / r.height;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+function setView() {
+  const cx = W / 2, cz = H / 2;
+  controls.target.set(cx, 0, cz);
+  if (topDown) camera.position.set(cx, Math.max(W, H) * 1.05, cz + 0.01);
+  else camera.position.set(cx, H * 0.95, cz + H * 0.95);
+  controls.update();
+}
+
+function mat(color, extra = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra }); }
+
+function buildMap(s) {
+  W = s.w; H = s.h;
+  const floorGeo = new THREE.BoxGeometry(1, 0.2, 1);
+  const wallGeo = new THREE.BoxGeometry(1, 1.3, 1);
+  const floors = [], walls = [];
+  const g = s.grid;
+  const isFloor = (x, y) => y >= 0 && y < H && x >= 0 && x < W && g[y][x] === 1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (g[y][x]) floors.push([x, y]);
+    else {
+      let near = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (isFloor(x + dx, y + dy)) near = true;
+      if (near) walls.push([x, y]);
+    }
+  }
+  const fm = new THREE.InstancedMesh(floorGeo, mat('#ffffff'), floors.length);
+  const wm = new THREE.InstancedMesh(wallGeo, mat('#ffffff'), walls.length);
+  const m = new THREE.Matrix4(), c = new THREE.Color();
+  floors.forEach(([x, y], i) => {
+    m.makeTranslation(x + 0.5, -0.1, y + 0.5); fm.setMatrixAt(i, m);
+    c.set('#7a7462').offsetHSL(0, 0, ((x * 7 + y * 13) % 5) * 0.015); fm.setColorAt(i, c);
+  });
+  walls.forEach(([x, y], i) => {
+    m.makeTranslation(x + 0.5, 0.65, y + 0.5); wm.setMatrixAt(i, m);
+    c.set('#2c3836').offsetHSL(0, 0, ((x * 5 + y * 11) % 4) * 0.015); wm.setColorAt(i, c);
+  });
+  fm.receiveShadow = true; wm.castShadow = true; wm.receiveShadow = true;
+  scene.add(fm, wm);
+  for (const it of s.items) {
+    const o = makeItem(it);
+    o.position.set(it.x, 0, it.y);
+    scene.add(o); itemMeshes.set(it.id, o);
+    const t = document.createElement('div');
+    t.className = 'itemtag'; t.textContent = it.kind === 'mushroom' ? '' : it.name; overlay.appendChild(t); itemTags.set(it.id, t);
+  }
+  setView(); resize(); built = true;
+}
+
+function makeItem(it) {
+  const g = new THREE.Group();
+  const add = (geo, m, x = 0, y = 0, z = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.castShadow = true; g.add(k); return k; };
+  const stone = mat('#9aa39a');
+  if (it.name === 'well') {
+    const ring = add(new THREE.TorusGeometry(0.36, 0.11, 10, 24), stone, 0, 0.2);
+    ring.rotation.x = Math.PI / 2;
+    add(new THREE.CircleGeometry(0.3, 20), mat('#0d1a22'), 0, 0.12).rotation.x = -Math.PI / 2;
+  } else if (it.name === 'piano') {
+    add(new THREE.BoxGeometry(0.9, 0.55, 0.5), mat('#2b1c14'), 0, 0.3);
+    add(new THREE.BoxGeometry(0.8, 0.04, 0.16), mat('#efe9da'), 0, 0.6, 0.2);
+  } else if (it.name === 'statue') {
+    add(new THREE.CylinderGeometry(0.28, 0.32, 0.3, 12), stone, 0, 0.15);
+    add(new THREE.CylinderGeometry(0.12, 0.17, 0.6, 10), stone, 0, 0.6);
+    add(new THREE.SphereGeometry(0.15, 14, 10), stone, 0, 1.0);
+  } else if (it.name === 'fountain') {
+    add(new THREE.CylinderGeometry(0.45, 0.45, 0.25, 20), stone, 0, 0.12);
+    add(new THREE.CylinderGeometry(0.38, 0.38, 0.05, 20), mat('#5fb8d6', { emissive: '#1f6f8f', emissiveIntensity: 0.8 }), 0, 0.24);
+    add(new THREE.CylinderGeometry(0.06, 0.08, 0.6, 8), stone, 0, 0.45);
+    const l = new THREE.PointLight('#6fd0ef', 4, 5, 1.6); l.position.y = 0.9; g.add(l);
+  } else if (it.name === 'lamp') {
+    add(new THREE.CylinderGeometry(0.04, 0.06, 1.1, 8), mat('#3c3429'), 0, 0.55);
+    add(new THREE.SphereGeometry(0.15, 14, 10), mat('#ffd28a', { emissive: '#e8a33d', emissiveIntensity: 2.2 }), 0, 1.15);
+    const l = new THREE.PointLight('#ffb35c', 9, 9, 1.4); l.position.y = 1.15; l.castShadow = true; g.add(l);
+  } else if (it.kind === 'key') {
+    const k = new THREE.Group();
+    const gold = mat('#e6c25a', { metalness: 0.8, roughness: 0.3, emissive: '#6b4f10', emissiveIntensity: 0.6 });
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 8, 16), gold); bow.position.x = -0.15;
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.04, 0.04), gold); shaft.position.x = 0.05;
+    k.add(bow, shaft); k.position.y = 0.45; k.userData.spin = true; g.add(k);
+  } else if (it.kind === 'chest') {
+    add(new THREE.BoxGeometry(0.7, 0.4, 0.45), mat('#6b4426'), 0, 0.2);
+    const lid = new THREE.Group(); lid.position.set(0, 0.4, -0.225);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.47), mat('#7a4f2c'));
+    top.position.set(0, 0.06, 0.235); top.castShadow = true; lid.add(top); g.add(lid); g.userData.lid = lid;
+  } else if (it.kind === 'mushroom') {
+    add(new THREE.CylinderGeometry(0.05, 0.07, 0.22, 8), mat('#efe6d4'), 0, 0.11);
+    add(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#c8433a', { emissive: '#3a0d0a' }), 0, 0.2);
+  }
+  return g;
+}
+
+function makeBody(c) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 18), mat(c.color, { emissive: c.color, emissiveIntensity: 0.18, roughness: 0.55 }));
+  body.position.y = 0.36; body.scale.y = 0.9; body.castShadow = true; g.add(body);
+  const white = mat('#ffffff', { roughness: 0.3 }), black = mat('#111111');
+  for (const s of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), white); e.position.set(0.12 * s, 0.46, -0.27); g.add(e);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), black); p.position.set(0.12 * s, 0.46, -0.34); g.add(p);
+  }
+  const l = new THREE.PointLight(c.color, 3, 4.5, 1.5); l.position.y = 0.9; g.add(l);
+  g.userData.body = body;
+  scene.add(g);
+  const t = document.createElement('div');
+  t.className = 'tag';
+  t.innerHTML = '<div class="bubble" hidden></div><div class="name"></div>';
+  t.querySelector('.name').textContent = c.name; t.querySelector('.name').style.color = c.color;
+  overlay.appendChild(t);
+  tags.set(c.id, t);
+  return g;
+}
+
+function ringSVG(act, color, heading) {
+  const n = act.length, R = 22, cx = 28, cy = 28;
+  const mx = Math.max(...act) || 1;
+  let dots = '';
+  act.forEach((a, i) => {
+    const ang = (i / n) * Math.PI * 2; // compass angle, clockwise from north (up)
+    const x = cx + R * Math.sin(ang), y = cy - R * Math.cos(ang);
+    const r = 1.4 + 3.6 * (a / mx);
+    dots += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" opacity="${(0.25 + 0.75 * a / mx).toFixed(2)}"/>`;
+  });
+  return `<svg class="ring" width="56" height="56" viewBox="0 0 56 56" role="img" aria-label="heading ring">${dots}<text x="28" y="9" font-size="7" text-anchor="middle" fill="#a59f8c">N</text></svg>`;
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+let state = null, lastLog = '';
+function boldName(text, s, who) {
+  const c = s.creatures.find(x => x.id === who);
+  if (!c || !text.startsWith(esc(c.name))) return text;
+  return `<b style="color:${c.color}">${esc(c.name)}</b>` + text.slice(esc(c.name).length);
+}
+function updateUI(s) {
+  if (!built) buildMap(s);
+  for (const it of s.items) {
+    const o = itemMeshes.get(it.id);
+    o.visible = !it.taken; itemTags.get(it.id).style.display = it.taken ? 'none' : '';
+    if (o.userData.lid) o.userData.lid.rotation.x = it.open ? -1.9 : 0;
+  }
+  const sel = document.getElementById('who');
+  if (sel.options.length !== s.creatures.length) {
+    sel.innerHTML = s.creatures.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  }
+  minds.innerHTML = s.creatures.map(c => `
+    <section class="mind" style="--c:${c.color}">
+      <div class="top"><span class="who">${esc(c.name)}</span>
+        <span class="score">${c.score} points, ${c.quests_done} ${c.quests_done === 1 ? "quest" : "quests"} done</span></div>
+      <div class="row"><div>
+        <div class="quest">${esc(c.quest)}</div>
+        <div class="small">${esc(c.progress)} Carrying ${c.inventory.length ? esc(c.inventory.join(', ')) : 'nothing'}.</div>
+        <div class="small">Now: ${c.busy ? 'talking' : esc(c.goal)}</div>
+      </div>${ringSVG(c.ring, c.color)}</div>
+      ${c.thought ? `<div class="thinks">“${esc(c.thought)}”</div>` : ''}
+      <ul>${c.felt.map(f => { const m = f.match(/^(.*) \((.*)\)$/); return m ? `<li>${esc(m[1])} <span>${esc(m[2])}</span></li>` : `<li>${esc(f)}</li>`; }).join('')}</ul>
+    </section>`).join('');
+  const key = JSON.stringify(s.log.slice(-1));
+  if (key !== lastLog) {
+    lastLog = key;
+    const col = id => (s.creatures.find(c => c.id === id) || {}).color || '#ebe4d1';
+    logEl.innerHTML = s.log.map(e => `<div><span class="t">${Math.floor(e.t / 60)}:${String(Math.floor(e.t % 60)).padStart(2, '0')}</span>${
+      boldName(esc(e.text), s, e.who)}</div>`).join('');
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  for (const c of s.creatures) {
+    if (!bodies.has(c.id)) bodies.set(c.id, Object.assign(makeBody(c), { cur: { x: c.x, y: c.y, h: c.heading } }));
+    const t = tags.get(c.id), b = t.querySelector('.bubble');
+    const text = c.speech || '';
+    if (b.textContent !== text) b.textContent = text;
+    b.hidden = !text;
+    b.classList.toggle('thinking', !!text && text === c.thought);
+  }
+  document.getElementById('pause').textContent = s.paused ? 'Resume' : 'Pause';
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/state', { cache: 'no-store' });
+    state = await r.json();
+    updateUI(state);
+    document.getElementById('err').textContent = '';
+  } catch (e) {
+    document.getElementById('err').textContent = 'Cannot reach the dungeon server. Is server.py running?';
+  }
+  setTimeout(poll, 250);
+}
+
+const v = new THREE.Vector3();
+function place(el, x, y, z, dy = 0) {
+  v.set(x, y, z).project(camera);
+  const r = renderer.domElement;
+  const visible = v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2;
+  el.style.display = visible ? '' : 'none';
+  el.style.left = ((v.x + 1) / 2 * r.clientWidth) + 'px';
+  el.style.top = ((1 - v.y) / 2 * r.clientHeight + dy) + 'px';
+}
+
+const clock = new THREE.Clock();
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = clock.getDelta(), time = clock.elapsedTime;
+  controls.update();
+  if (state) {
+    for (const c of state.creatures) {
+      const g = bodies.get(c.id); if (!g) continue;
+      const k = 1 - Math.pow(0.001, dt);
+      g.cur.x += (c.x - g.cur.x) * k; g.cur.y += (c.y - g.cur.y) * k;
+      let d = c.heading - g.cur.h; d = Math.atan2(Math.sin(d), Math.cos(d)); g.cur.h += d * k;
+      g.position.set(g.cur.x, 0, g.cur.y);
+      g.rotation.y = -g.cur.h;
+      g.userData.body.position.y = 0.36 + Math.abs(Math.sin(time * 6 + c.id)) * (c.busy ? 0.01 : 0.05);
+      place(tags.get(c.id), g.cur.x, 1.05, g.cur.y);
+    }
+    for (const it of state.items) {
+      if (it.taken) continue;
+      place(itemTags.get(it.id), it.x, -0.05, it.y);
+      const o = itemMeshes.get(it.id);
+      o.children.forEach(ch => { if (ch.userData.spin) ch.rotation.y = time * 1.5; });
+    }
+  }
+  renderer.render(scene, camera);
+}
+
+const post = body => fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+document.getElementById('pause').onclick = () => post({ cmd: 'pause' });
+document.getElementById('speed').onchange = e => post({ cmd: 'speed', value: e.target.value });
+document.getElementById('view').onclick = e => { topDown = !topDown; e.target.textContent = topDown ? 'Angled view' : 'Top-down view'; setView(); };
+const whisper = () => {
+  const input = document.getElementById('say');
+  if (!input.value.trim()) return;
+  post({ cmd: 'whisper', who: document.getElementById('who').value, text: input.value.trim() });
+  input.value = '';
+};
+document.getElementById('send').onclick = whisper;
+document.getElementById('say').addEventListener('keydown', e => { if (e.key === 'Enter') whisper(); });
+
+resize();
+poll();
+frame();
+</script>
+</body>
+</html>
